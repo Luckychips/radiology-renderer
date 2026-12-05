@@ -3,6 +3,8 @@ import { RenderingEngine } from '@cornerstonejs/core'
 import { Types, ToolGroupManager, PanTool, ZoomTool, TrackballRotateTool } from '@cornerstonejs/tools'
 import { Axial, Coronal, Sagittal, Volume3d } from '@/components'
 import { setupCornerstone } from '@/cores/setup'
+import { dot, getNormal, isAxial } from '@/cores/dicom'
+import type { DicomSlice, Vector3 } from '@/types/dicom'
 
 export default function MPR() {
     const dicomLoaderRef = useRef<any>(null)
@@ -18,36 +20,170 @@ export default function MPR() {
         }
     }
 
+
     const onChange = async (e: ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files
-        if (!files) return
+        if (!files || !cs || !dicomLoaderRef.current) {
+            return
+        }
 
         const dicomParser = await import('dicom-parser')
-        const ids: {
-            instanceNumber: number
-            imageId: string
-        }[] = []
+        const groups = new Map<string, DicomSlice[]>()
+        const tolerance = 0.001
         for (let i = 0; i < files.length; i++) {
             const file = files[i]
-            const byteArray = new Uint8Array(await file.arrayBuffer())
-            const dataSet = dicomParser.parseDicom(byteArray)
-            const instanceNumber = dataSet.intString('x00200013')!
-            // const imagePosition = dataSet.string('x00200032');
-            // const sliceLocation = dataSet.string('x00201041');
-            // const seriesUID = dataSet.string('x0020000e');
-            const imageId = dicomLoaderRef.current.wadouri.fileManager.add(file)
-            ids.push({ instanceNumber, imageId })
+            try {
+                const byteArray = new Uint8Array(await file.arrayBuffer())
+                const dataSet = dicomParser.parseDicom(byteArray, { untilTag: 'x7fe00010' })
+                const readNumbers = (tag: string) => {
+                    return (dataSet.string(tag) ?? '').split('\\').filter(v => v.trim() !== '').map(Number)
+                }
+                const studyUID = dataSet.string('x0020000d') ?? ''
+                const seriesUID = dataSet.string('x0020000e') ?? ''
+                const frameOfReferenceUID = dataSet.string('x00200052') ?? ''
+                const sopInstanceUID = dataSet.string('x00080018') ?? ''
+                const acquisitionNumber = dataSet.intString('x00200012')
+                const temporalPositionIdentifier = dataSet.string('x00200100') ?? ''
+                const orientation = readNumbers('x00200037')
+                const position = readNumbers('x00200032')
+                const rows = dataSet.uint16('x00280010') ?? 0
+                const columns = dataSet.uint16('x00280011') ?? 0
+                const pixelSpacing = readNumbers('x00280030')
+                const numberOfFrames = dataSet.intString('x00280008') ?? 1
+
+                if (
+                    !studyUID ||
+                    !seriesUID ||
+                    !frameOfReferenceUID ||
+                    !sopInstanceUID ||
+                    acquisitionNumber === undefined ||
+                    !Number.isFinite(acquisitionNumber) ||
+                    orientation.length !== 6 ||
+                    position.length !== 3 ||
+                    pixelSpacing.length !== 2 ||
+                    rows <= 0 ||
+                    columns <= 0 ||
+                    numberOfFrames !== 1 ||
+                    ![...orientation, ...position,
+                        ...pixelSpacing].every(Number.isFinite) ||
+                    pixelSpacing.some(v => v <= 0)
+                ) {
+                    continue
+                }
+
+                const slice: DicomSlice = {
+                    file,
+                    studyInstanceUID: studyUID,
+                    seriesInstanceUID: seriesUID,
+                    frameOfReferenceUID,
+                    sopInstanceUID,
+                    acquisitionNumber,
+                    temporalPositionIdentifier,
+                    imageOrientationPatient: orientation,
+                    imagePositionPatient: position as Vector3,
+                    rows,
+                    columns,
+                    pixelSpacing
+                }
+
+                if (!isAxial(slice)) continue
+
+                const key = [
+                    studyUID,
+                    seriesUID,
+                    frameOfReferenceUID,
+                    acquisitionNumber,
+                    temporalPositionIdentifier
+                ].join('|')
+
+                if (!groups.has(key)) {
+                    groups.set(key, [])
+                }
+
+                groups.get(key)!.push(slice)
+            } catch (error) {
+                console.warn('DICOM parsing failed', file.name, error)
+            }
         }
 
-        if (cs) {
-            const sorted = ids.sort((a, b) => {
-                return a.instanceNumber - b.instanceNumber
-            }).map((item) => {
-                return item.imageId
-            });
+        const candidates = [...groups.values()].sort((a, b) => {
+            return a[0].acquisitionNumber - b[0].acquisitionNumber
+        })
 
-            setImageIds(sorted)
+        console.table(
+            candidates.map(group => ({
+                acquisitionNumber: group[0].acquisitionNumber,
+                seriesUID: group[0].seriesInstanceUID,
+                fileCount: group.length
+            }))
+        )
+
+        for (const group of candidates) {
+            if (group.length < 2) continue
+
+            const reference = group[0]
+            const normal = getNormal(reference.imageOrientationPatient)
+            const validGeometry = group.every(image =>
+                image.imageOrientationPatient.every(
+                    (value, index) => Math.abs(value - reference.imageOrientationPatient[index]) < tolerance
+                ) &&
+                image.rows === reference.rows &&
+                image.columns === reference.columns &&
+                image.pixelSpacing.every((value, index) => Math.abs(value - reference.pixelSpacing[index]) < tolerance)
+            )
+
+            if (!validGeometry) {
+                continue
+            }
+
+            const uniqueImages = [...new Map(group.map(image => [image.sopInstanceUID, image])).values()]
+            const sorted = uniqueImages
+                .map(image => ({
+                    image,
+                    slicePosition: dot(image.imagePositionPatient, normal)
+                }))
+                .sort((a, b) => {
+                    return a.slicePosition - b.slicePosition
+                })
+            const distances = sorted.slice(1).map((item, index) => {
+                return item.slicePosition - sorted[index].slicePosition
+            })
+
+            if (!distances.length || distances.some(distance => distance < tolerance)) {
+                continue
+            }
+
+            const sortedDistances = [...distances].sort((a, b) => a - b)
+            const spacing = sortedDistances[Math.floor(sortedDistances.length / 2)]
+            const spacingTolerance = Math.max(0.01, spacing * 0.05)
+            const validSpacing = distances.every(distance => Math.abs(distance - spacing) <= spacingTolerance)
+
+            if (!validSpacing) {
+                continue
+            }
+
+            const imageIds = sorted.map(({ image }) => dicomLoaderRef.current.wadouri.fileManager.add(image.file))
+
+            console.log('Selected AXIAL Volume', {
+                totalFileCount: files.length,
+                acquisitionNumber:
+                reference.acquisitionNumber,
+                groupFileCount: group.length,
+                validSliceCount: imageIds.length,
+                dimensions: [
+                    reference.columns,
+                    reference.rows,
+                    imageIds.length
+                ],
+                sliceSpacing: spacing
+            })
+
+            setImageIds(imageIds)
+            return
         }
+
+        console.error('No valid AXIAL volume found')
+        setImageIds([])
     }
 
     useEffect(() => {
