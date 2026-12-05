@@ -54,17 +54,20 @@ export default function Abstracter({
         }
     }, [cornerstone, cornerstoneTools]);
 
+
     useEffect(() => {
         (async () => {
             if (cornerstone && renderingEngine && imageIds.length) {
-                let viewport;
-                if (viewportId.includes('axial')) {
-                    viewport = renderingEngine.getViewport(viewportId) as any
+                let viewport
+                const isAxial = viewportId.includes('axial')
+                if (isAxial) {
+                    viewport = renderingEngine.getViewport(viewportId) as CoreTypes.IStackViewport
                     await viewport.setStack(imageIds)
                 } else {
                     const { imageLoader, volumeLoader, Enums } = cornerstone
                     await Promise.all(imageIds.map(id => imageLoader.loadImage(id)))
                     const volumeId = `${viewportId}-${Date.now()}`
+
                     const volume = await volumeLoader.createAndCacheVolume(volumeId, { imageIds })
                     await volume.load()
                     viewport = renderingEngine.getViewport(viewportId) as CoreTypes.IVolumeViewport
@@ -76,37 +79,40 @@ export default function Abstracter({
                     }
                 }
 
-                setCurrentImageStackIndex(viewport.getCurrentImageIdIndex())
-                setTotalImageStackCount(viewport.getImageIds().length)
-                viewport.resetCamera(true)
+                viewport.resetCamera()
+                const totalSliceCount = isAxial ? viewport.getImageIds().length : (viewport as CoreTypes.IVolumeViewport).getNumberOfSlices()
+                const currentSliceIndex = viewport.getCurrentImageIdIndex()
+                setTotalImageStackCount(totalSliceCount)
+                setCurrentImageStackIndex(currentSliceIndex)
                 viewport.render()
             }
         })()
-    }, [cornerstone, renderingEngine, imageIds])
+    }, [cornerstone, renderingEngine, viewportId, imageIds])
 
     useEffect(() => {
-        if (renderingEngine) {
-            if (viewportId.includes('axial')) {
-                const viewport: any = renderingEngine.getViewport(viewportId)
-                viewport.setImageIdIndex(currentImageStackIndex);
-            } else {
-                const viewport = renderingEngine.getViewport(viewportId) as CoreTypes.IVolumeViewport
-                const camera = viewport.getCamera();
-                const axis = camera.viewPlaneNormal!.findIndex(v => Math.abs(v) === 1)
-                const imageData = viewport.getImageData()
-                if (imageData) {
-                    const origin = imageData.origin
-                    const spacing = imageData.spacing
-                    const worldPosition = origin[axis] + currentImageStackIndex * spacing[axis]
-                    const delta = worldPosition - camera.focalPoint![axis]
-                    camera.focalPoint![axis] += delta
-                    camera.position![axis] += delta
-                    viewport.setCamera(camera)
+        if (cornerstone && renderingEngine && elementRef.current && totalImageStackCount > 0) {
+            const moveSlice = async () => {
+                const targetIndex = Math.max(0, Math.min(currentImageStackIndex, totalImageStackCount - 1))
+                if (viewportId.includes('axial')) {
+                    const viewport = renderingEngine.getViewport(viewportId) as CoreTypes.IStackViewport
+                    if (!viewport.getImageIds().length) return
+
+                    await viewport.setImageIdIndex(targetIndex)
+
+                } else {
+                    const viewport = renderingEngine.getViewport(viewportId) as CoreTypes.IVolumeViewport
+                    if (!viewport.getImageData()) return
+
+                    await cornerstone.utilities.jumpToSlice(elementRef.current!, { imageIndex: targetIndex })
                     viewport.render()
                 }
             }
+
+            void moveSlice().catch(error => {
+                console.error('Slice navigation failed', error)
+            })
         }
-    }, [currentImageStackIndex, renderingEngine])
+    }, [cornerstone, renderingEngine, viewportId, currentImageStackIndex, totalImageStackCount])
 
     return (
         <section className="relative w-[50vw] h-full">
