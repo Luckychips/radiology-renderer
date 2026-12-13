@@ -203,19 +203,49 @@ export default function MPR() {
         }
     }
 
+
     useEffect(() => {
         setVolumeId(null)
+
         if (!cs || !imageIds.length) return
+
         let cancelled = false
 
         const initializeVolume = async () => {
-            const { volumeLoader } = cs
-            const id = `cornerstoneStreamingImageVolume:${crypto.randomUUID()}`
-            const volume = await volumeLoader.createAndCacheVolume(id, { imageIds })
+            const { imageLoader, volumeLoader } = cs
+
+            console.time('Image Preloading')
+
+            await Promise.all(
+                imageIds.map(id => imageLoader.loadAndCacheImage(id))
+            )
+
+            console.timeEnd('Image Preloading')
+
+            if (cancelled) return
+
+            const id =
+                `cornerstoneStreamingImageVolume:${crypto.randomUUID()}`
+
+            console.time('Volume Creation')
+
+            const volume = await volumeLoader.createAndCacheVolume(
+                id,
+                { imageIds }
+            )
+
+            console.timeEnd('Volume Creation')
 
             if (cancelled) return
 
             volume.load()
+
+            console.log('Shared Volume Created', {
+                volumeId: id,
+                dimensions: volume.dimensions,
+                imageCount: imageIds.length
+            })
+
             setVolumeId(id)
         }
 
@@ -223,7 +253,9 @@ export default function MPR() {
             console.error('Volume initialization failed', error)
         })
 
-        return () => { cancelled = true }
+        return () => {
+            cancelled = true
+        }
     }, [cs, imageIds])
 
     useEffect(() => {
