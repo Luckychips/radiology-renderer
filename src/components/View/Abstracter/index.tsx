@@ -10,6 +10,7 @@ interface Props {
     toolGroup: Types.IToolGroup
     viewportId: string
     imageIds: string[]
+    volumeId?: string | null
     currentImageStackIndex: number
     setCurrentImageStackIndex: (v: number) => void
 }
@@ -21,6 +22,7 @@ export default function Abstracter({
     toolGroup,
     viewportId,
     imageIds,
+    volumeId,
     currentImageStackIndex,
     setCurrentImageStackIndex,
 }: Props) {
@@ -54,7 +56,6 @@ export default function Abstracter({
         }
     }, [cornerstone, cornerstoneTools]);
 
-
     useEffect(() => {
         (async () => {
             if (cornerstone && renderingEngine && imageIds.length) {
@@ -64,12 +65,9 @@ export default function Abstracter({
                     viewport = renderingEngine.getViewport(viewportId) as CoreTypes.IStackViewport
                     await viewport.setStack(imageIds)
                 } else {
-                    const { imageLoader, volumeLoader, Enums } = cornerstone
-                    await Promise.all(imageIds.map(id => imageLoader.loadImage(id)))
-                    const volumeId = `${viewportId}-${Date.now()}`
+                    if (!volumeId) return
 
-                    const volume = await volumeLoader.createAndCacheVolume(volumeId, { imageIds })
-                    await volume.load()
+                    const { Enums } = cornerstone
                     viewport = renderingEngine.getViewport(viewportId) as CoreTypes.IVolumeViewport
                     await viewport.setVolumes([{ volumeId }])
                     if (viewportId.includes('coronal')) {
@@ -86,8 +84,10 @@ export default function Abstracter({
                 setCurrentImageStackIndex(currentSliceIndex)
                 viewport.render()
             }
-        })()
-    }, [cornerstone, renderingEngine, viewportId, imageIds])
+        })().catch(error => {
+            console.error('Viewport initialization failed', error)
+        })
+    }, [cornerstone, renderingEngine, viewportId, imageIds, volumeId])
 
     useEffect(() => {
         if (cornerstone && renderingEngine && elementRef.current && totalImageStackCount > 0) {

@@ -9,6 +9,7 @@ interface Props {
     renderingEngine: RenderingEngine
     toolGroup: Types.IToolGroup
     imageIds: string[]
+    volumeId: string | null
 }
 
 export default function Coronal({
@@ -17,8 +18,11 @@ export default function Coronal({
     renderingEngine,
     toolGroup,
     imageIds,
+    volumeId,
 }: Props) {
-    const { coronalCurrentImageStackIndex, setCoronalCurrentImageStackIndex } = useViewerStore()
+    const coronalCurrentImageStackIndex = useViewerStore(state => state.coronalCurrentImageStackIndex)
+    const setCoronalCurrentImageStackIndex = useViewerStore(state => state.setCoronalCurrentImageStackIndex)
+
     return (
         <Abstracter
             cornerstone={cornerstone}
@@ -27,6 +31,7 @@ export default function Coronal({
             toolGroup={toolGroup}
             viewportId="viewport-coronal"
             imageIds={imageIds}
+            volumeId={volumeId}
             currentImageStackIndex={coronalCurrentImageStackIndex}
             setCurrentImageStackIndex={setCoronalCurrentImageStackIndex}
         />

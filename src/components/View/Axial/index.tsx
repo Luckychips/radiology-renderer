@@ -18,7 +18,9 @@ export default function Axial({
     toolGroup,
     imageIds,
 }: Props) {
-    const { axialCurrentImageStackIndex, setAxialCurrentImageStackIndex } = useViewerStore()
+    const axialCurrentImageStackIndex = useViewerStore(state => state.axialCurrentImageStackIndex)
+    const setAxialCurrentImageStackIndex = useViewerStore(state => state.setAxialCurrentImageStackIndex)
+
     return (
         <Abstracter
             cornerstone={cornerstone}

@@ -9,6 +9,7 @@ interface Props {
     renderingEngine: RenderingEngine
     toolGroup: Types.IToolGroup
     imageIds: string[]
+    volumeId: string | null
 }
 
 export default function Sagittal({
@@ -17,8 +18,11 @@ export default function Sagittal({
     renderingEngine,
     toolGroup,
     imageIds,
+    volumeId,
 }: Props) {
-    const { sagittalCurrentImageStackIndex, setSagittalCurrentImageStackIndex } = useViewerStore()
+    const sagittalCurrentImageStackIndex = useViewerStore(state => state.sagittalCurrentImageStackIndex)
+    const setSagittalCurrentImageStackIndex = useViewerStore(state => state.setSagittalCurrentImageStackIndex)
+
     return (
         <Abstracter
             cornerstone={cornerstone}
@@ -27,6 +31,7 @@ export default function Sagittal({
             toolGroup={toolGroup}
             viewportId="viewport-sagittal"
             imageIds={imageIds}
+            volumeId={volumeId}
             currentImageStackIndex={sagittalCurrentImageStackIndex}
             setCurrentImageStackIndex={setSagittalCurrentImageStackIndex}
         />

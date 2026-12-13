@@ -8,18 +8,19 @@ import type { DicomSlice, Vector3 } from '@/types/dicom'
 
 export default function MPR() {
     const dicomLoaderRef = useRef<any>(null)
+    const renderingEngineRef = useRef<RenderingEngine | null>(null)
     const [cs, setCs] = useState<any>(null)
     const [ct, setCt] = useState<any>(null)
     const [renderingEngine, setRenderingEngine] = useState<RenderingEngine | null>(null)
     const [toolGroup, setToolGroup] = useState<Types.IToolGroup | null>(null)
     const [imageIds, setImageIds] = useState<string[]>([])
+    const [volumeId, setVolumeId] = useState<string | null>(null)
 
     const addNewTool = (newToolGroup:  Types.IToolGroup, toolName: any) => {
         if (!newToolGroup.hasTool(toolName)) {
             newToolGroup.addTool(toolName)
         }
     }
-
 
     const onChange = async (e: ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files
@@ -187,31 +188,71 @@ export default function MPR() {
     }
 
     useEffect(() => {
-        (async () => {
+        setVolumeId(null)
+        if (!cs || !imageIds.length) return
+        let cancelled = false
+
+        const initializeVolume = async () => {
+            const { imageLoader, volumeLoader } = cs
+            await Promise.all(imageIds.map(id => imageLoader.loadImage(id)))
+
+            if (cancelled) return
+
+            const id = `cornerstoneStreamingImageVolume:${crypto.randomUUID()}`
+
+            const volume = await volumeLoader.createAndCacheVolume(id, { imageIds })
+            if (cancelled) return
+
+            volume.load()
+            setVolumeId(id)
+        }
+
+        void initializeVolume().catch(error => {
+            console.error('Volume initialization failed', error)
+        })
+
+        return () => { cancelled = true }
+    }, [cs, imageIds])
+
+    useEffect(() => {
+        let cancelled = false
+
+        const initialize = async () => {
             const { cornerstone, cornerstoneTools, dicomImageLoader } = await setupCornerstone()
+
+            if (cancelled) return
+
+            const engine = new cornerstone.RenderingEngine('mpr-viewer-engine')
             dicomLoaderRef.current = dicomImageLoader
+            renderingEngineRef.current = engine
+
             setCs(cornerstone)
             setCt(cornerstoneTools)
-            setRenderingEngine(new cornerstone.RenderingEngine('mpr-viewer-engine'))
-            const newToolGroup =  ToolGroupManager.getToolGroup('mainToolGroup') || ToolGroupManager.createToolGroup('mainToolGroup')
+            setRenderingEngine(engine)
+
+            const newToolGroup = ToolGroupManager.getToolGroup('mainToolGroup') || ToolGroupManager.createToolGroup('mainToolGroup')
             if (newToolGroup) {
                 addNewTool(newToolGroup, PanTool.toolName)
                 addNewTool(newToolGroup, ZoomTool.toolName)
                 addNewTool(newToolGroup, TrackballRotateTool.toolName)
 
-                // newToolGroup.setToolActive(PanTool.toolName, {
-                //     bindings: [{ mouseButton: 1 }],
-                // })
                 newToolGroup.setToolActive(TrackballRotateTool.toolName, {
-                    bindings: [{ mouseButton: 1 }],
+                    bindings: [{ mouseButton: 1 }]
                 })
 
                 setToolGroup(newToolGroup)
             }
-        })()
+        }
+
+        void initialize().catch(error => {
+            console.error('Cornerstone initialization failed', error)
+        })
 
         return () => {
-            renderingEngine?.destroy()
+            cancelled = true
+
+            renderingEngineRef.current?.destroy()
+            renderingEngineRef.current = null
         }
     }, [])
 
@@ -236,6 +277,7 @@ export default function MPR() {
                             cornerstone={cs}
                             cornerstoneTools={ct}
                             imageIds={imageIds}
+                            volumeId={volumeId}
                         />
                     </div>
                     <div className="w-full h-[48vh] flex">
@@ -245,6 +287,7 @@ export default function MPR() {
                             cornerstone={cs}
                             cornerstoneTools={ct}
                             imageIds={imageIds}
+                            volumeId={volumeId}
                         />
                         <Volume3d
                             renderingEngine={renderingEngine}
@@ -252,6 +295,7 @@ export default function MPR() {
                             cornerstone={cs}
                             viewportId="viewport-3d"
                             imageIds={imageIds}
+                            volumeId={volumeId}
                         />
                     </div>
                 </>

@@ -15,9 +15,10 @@ interface Props {
     toolGroup: Types.IToolGroup
     viewportId: string
     imageIds: string[]
+    volumeId: string | null
 }
 
-export default function Volume3d({ cornerstone, renderingEngine, toolGroup, viewportId, imageIds }: Props) {
+export default function Volume3d({ cornerstone, renderingEngine, toolGroup, viewportId, imageIds, volumeId }: Props) {
     const { axialCurrentImageStackIndex, coronalCurrentImageStackIndex, sagittalCurrentImageStackIndex } = useViewerStore()
     const elementRef = useRef<HTMLDivElement>(null)
     const axialActorRef = useRef<any>(null)
@@ -28,16 +29,9 @@ export default function Volume3d({ cornerstone, renderingEngine, toolGroup, view
     const sagittalPointsRef = useRef<any>(null)
     const [isInitialized, setIsInitialized] = useState(false)
 
-    const initializeVolume = async () => {
-        await import('@cornerstonejs/streaming-image-volume-loader')
-        const {
-            Enums,
-            imageLoader,
-            volumeLoader,
-            setVolumesForViewports,
-        } = cornerstone
-        await Promise.all(imageIds.map(id => imageLoader.loadAndCacheImage(id)))
-        const volumeId = `cornerstoneStreamingImageVolume:${Date.now()}`
+    const initializeViewport = async (volumeId: string) => {
+        const { Enums, setVolumesForViewports } = cornerstone
+
         renderingEngine.enableElement({
             viewportId,
             type: Enums.ViewportType.VOLUME_3D,
@@ -47,16 +41,14 @@ export default function Volume3d({ cornerstone, renderingEngine, toolGroup, view
             },
         })
 
-        const volume = await volumeLoader.createAndCacheVolume(volumeId, { imageIds })
-        await volume.load()
         await setVolumesForViewports(
             renderingEngine,
             [{ volumeId }],
             [viewportId]
         )
         toolGroup.addViewport(viewportId, renderingEngine.id)
-        const viewport: any = renderingEngine.getViewport(viewportId)
-        return { volume, volumeId, viewport }
+        const viewport = renderingEngine.getViewport(viewportId)
+        return { viewport }
     }
 
     const initializeModel = (viewport: any) => {
@@ -235,20 +227,34 @@ export default function Volume3d({ cornerstone, renderingEngine, toolGroup, view
     }
 
     useEffect(() => {
-        (async () => {
-            if (cornerstone && imageIds.length) {
-                const { volumeId, viewport } = await initializeVolume()
-                const { actor } = initializeModel(viewport)
-                initializeCamera(viewport, actor)
-                initializePlanes(volumeId, viewport)
-                setIsInitialized(true)
-            }
-        })()
+        setIsInitialized(false)
+
+        if (!cornerstone || !volumeId || !imageIds.length) return
+
+        let cancelled = false
+
+        const initialize = async () => {
+            const { viewport } = await initializeViewport(volumeId)
+
+            if (cancelled) return
+
+            const { actor } = initializeModel(viewport)
+
+            initializeCamera(viewport, actor)
+            initializePlanes(volumeId, viewport)
+
+            setIsInitialized(true)
+        }
+
+        void initialize().catch(error => {
+            console.error('Volume3d initialization failed', error)
+        })
 
         return () => {
+            cancelled = true
             toolGroup.removeViewports(viewportId, renderingEngine.id)
         }
-    }, [cornerstone, imageIds])
+    }, [cornerstone, renderingEngine, toolGroup, viewportId, imageIds, volumeId])
 
     useEffect(() => {
         if (isInitialized) {
