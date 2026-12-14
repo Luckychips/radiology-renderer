@@ -1,6 +1,6 @@
 import { type ChangeEvent, useState, useEffect, useRef } from 'react'
 import { RenderingEngine } from '@cornerstonejs/core'
-import { Types, ToolGroupManager, PanTool, ZoomTool, TrackballRotateTool } from '@cornerstonejs/tools'
+import { Enums, Types, ToolGroupManager, PanTool, ZoomTool, TrackballRotateTool } from '@cornerstonejs/tools'
 import { Axial, Coronal, Sagittal, Volume3d } from '@/components'
 import { setupCornerstone } from '@/cores/setup'
 import { dot, getNormal, isAxial } from '@/cores/dicom'
@@ -12,7 +12,8 @@ export default function MPR() {
     const [cs, setCs] = useState<any>(null)
     const [ct, setCt] = useState<any>(null)
     const [renderingEngine, setRenderingEngine] = useState<RenderingEngine | null>(null)
-    const [toolGroup, setToolGroup] = useState<Types.IToolGroup | null>(null)
+    const [mprToolGroup, setMprToolGroup] = useState<Types.IToolGroup | null>(null)
+    const [volumeToolGroup, setVolumeToolGroup] = useState<Types.IToolGroup | null>(null)
     const [imageIds, setImageIds] = useState<string[]>([])
     const [volumeId, setVolumeId] = useState<string | null>(null)
 
@@ -260,6 +261,8 @@ export default function MPR() {
 
     useEffect(() => {
         let cancelled = false
+        const mprToolGroupId = 'mprToolGroup'
+        const volumeToolGroupId = 'volumeToolGroup'
 
         const initialize = async () => {
             const { cornerstone, cornerstoneTools, dicomImageLoader } = await setupCornerstone()
@@ -274,17 +277,48 @@ export default function MPR() {
             setCt(cornerstoneTools)
             setRenderingEngine(engine)
 
-            const newToolGroup = ToolGroupManager.getToolGroup('mainToolGroup') || ToolGroupManager.createToolGroup('mainToolGroup')
-            if (newToolGroup) {
-                addNewTool(newToolGroup, PanTool.toolName)
-                addNewTool(newToolGroup, ZoomTool.toolName)
-                addNewTool(newToolGroup, TrackballRotateTool.toolName)
+            const newMprToolGroup = ToolGroupManager.getToolGroup(mprToolGroupId) || ToolGroupManager.createToolGroup(mprToolGroupId)
+            if (newMprToolGroup) {
+                addNewTool(newMprToolGroup, PanTool.toolName)
+                addNewTool(newMprToolGroup, ZoomTool.toolName)
 
-                newToolGroup.setToolActive(TrackballRotateTool.toolName, {
-                    bindings: [{ mouseButton: 1 }]
+                newMprToolGroup.setToolActive(PanTool.toolName, {
+                    bindings: [
+                        { mouseButton: Enums.MouseBindings.Primary }
+                    ]
+                })
+                newMprToolGroup.setToolActive(ZoomTool.toolName, {
+                    bindings: [
+                        { mouseButton: Enums.MouseBindings.Secondary}
+                    ]
                 })
 
-                setToolGroup(newToolGroup)
+                setMprToolGroup(newMprToolGroup)
+            }
+
+            const newVolumeToolGroup= ToolGroupManager.getToolGroup(volumeToolGroupId) || ToolGroupManager.createToolGroup(volumeToolGroupId)
+            if (newVolumeToolGroup) {
+                addNewTool(newVolumeToolGroup, PanTool.toolName)
+                addNewTool(newVolumeToolGroup, ZoomTool.toolName)
+                addNewTool(newVolumeToolGroup, TrackballRotateTool.toolName)
+
+                newVolumeToolGroup.setToolActive(TrackballRotateTool.toolName, {
+                    bindings: [
+                        { mouseButton: Enums.MouseBindings.Primary }
+                    ]
+                })
+                newVolumeToolGroup.setToolActive(PanTool.toolName, {
+                    bindings: [
+                        { mouseButton: Enums.MouseBindings.Auxiliary }
+                    ]
+                })
+                newVolumeToolGroup.setToolActive(ZoomTool.toolName, {
+                    bindings: [
+                        { mouseButton: Enums.MouseBindings.Secondary }
+                    ]
+                })
+
+                setVolumeToolGroup(newVolumeToolGroup)
             }
         }
 
@@ -294,6 +328,9 @@ export default function MPR() {
 
         return () => {
             cancelled = true
+
+            ToolGroupManager.destroyToolGroup(mprToolGroupId)
+            ToolGroupManager.destroyToolGroup(volumeToolGroupId)
 
             renderingEngineRef.current?.destroy()
             renderingEngineRef.current = null
@@ -305,19 +342,19 @@ export default function MPR() {
             <div className="h-[4vh]">
                 <input type="file" id="fileInput" multiple onChange={onChange} />
             </div>
-            {(renderingEngine && toolGroup) && (
+            {(renderingEngine && mprToolGroup && volumeToolGroup) && (
                 <>
                     <div className="w-full h-[48vh] flex">
                         <Axial
                             renderingEngine={renderingEngine}
-                            toolGroup={toolGroup}
+                            toolGroup={mprToolGroup}
                             cornerstone={cs}
                             cornerstoneTools={ct}
                             imageIds={imageIds}
                         />
                         <Coronal
                             renderingEngine={renderingEngine}
-                            toolGroup={toolGroup}
+                            toolGroup={mprToolGroup}
                             cornerstone={cs}
                             cornerstoneTools={ct}
                             imageIds={imageIds}
@@ -327,7 +364,7 @@ export default function MPR() {
                     <div className="w-full h-[48vh] flex">
                         <Sagittal
                             renderingEngine={renderingEngine}
-                            toolGroup={toolGroup}
+                            toolGroup={mprToolGroup}
                             cornerstone={cs}
                             cornerstoneTools={ct}
                             imageIds={imageIds}
@@ -335,7 +372,7 @@ export default function MPR() {
                         />
                         <Volume3d
                             renderingEngine={renderingEngine}
-                            toolGroup={toolGroup}
+                            toolGroup={volumeToolGroup}
                             cornerstone={cs}
                             viewportId="viewport-3d"
                             imageIds={imageIds}
