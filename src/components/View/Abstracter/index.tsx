@@ -78,6 +78,15 @@ export default function Abstracter({
                 }
 
                 viewport.resetCamera()
+                if (!isAxial) {
+                    const { parallelScale } = viewport.getCamera();
+                    if (parallelScale && parallelScale > 0) {
+                        viewport.setCamera({
+                            parallelScale: parallelScale * 1.5
+                        });
+                    }
+                }
+
                 const totalSliceCount = isAxial ? viewport.getImageIds().length : (viewport as CoreTypes.IVolumeViewport).getNumberOfSlices()
                 const currentSliceIndex = viewport.getCurrentImageIdIndex()
                 setTotalImageStackCount(totalSliceCount)
