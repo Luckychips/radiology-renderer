@@ -1,5 +1,7 @@
 export type Vector3 = [number, number, number]
 
+export type SliceAxis = 0 | 1 | 2
+
 export interface DicomSlice {
     file: File
     studyInstanceUID: string
